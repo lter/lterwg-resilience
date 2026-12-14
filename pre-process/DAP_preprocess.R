@@ -82,11 +82,58 @@ dap_pp <- dap_raw %>%
   dplyr::filter(!is.na(crop)) 
 
 
+## DAP Corn check
+dap_raw <- read_excel(file.path("data", "raw", "DAP_Dryland_Sterling_production_1986_2009.xlsx"), sheet = "Sheet1")
+
+dap_pp.wheat <- dap_raw %>% 
+  # Select the correct treatments
+  dplyr::filter(TRT %in% c(1,2,3,4,5)) %>%
+  # Replace 0 or 9999 with NA in the grain and stover columns
+  mutate(across(c(ST_WT_kg_ha_DM, G_WT_kg_ha_DM), ~ na_if(.x, 0))) %>%
+  mutate(across(c(ST_WT_kg_ha_DM, G_WT_kg_ha_DM), ~ na_if(.x, 99999.000))) %>%
+  # Add desired columns, network, site_ID, ANPP summing
+  dplyr::mutate(network = "DAP", site_ID = "Sterling",
+                .before = dplyr::everything()) %>% 
+  dplyr::mutate(anpp = ST_WT_kg_ha_DM + G_WT_kg_ha_DM, 
+                date = as.Date(DAY - 1, origin = paste0(YEAR, "-01-01"))) %>%
+  # Drop the unwanted columns - for now include STN_PPM, STP_PPM, GN_PPM, GP_PPM
+  dplyr::select(-c(STN_PPM, STP_PPM, GN_PPM, GP_PPM)) %>%
+  # update the crop name where 1 = "Wheat" and 2 = "Corn"
+  dplyr::mutate(Crop = case_when(
+    CROP == 1 ~ "Wheat", 
+    CROP == 2 ~ "Corn",
+    TRUE ~ NA
+  )) %>%
+  # drop the old crop now and the stover
+  dplyr::select(-c(CROP, ST_WT_kg_ha_DM)) %>%
+  # Select just the NP treatment - THERE IS ONLY EVER ONE "SIDE" per treatment/year/strip/topo position (confirmed)
+  dplyr::filter(N_NP == "NP") %>%
+  # Summarize the values across topographic position, strip will come next
+  dplyr::group_by(network, site_ID, STRIP, TRT, YEAR, Crop) %>%
+  dplyr::summarize(mean_grain = mean(G_WT_kg_ha_DM, na.rm = T), mean_anpp = mean(anpp, na.rm = TRUE), 
+                   min_date = min(date), .groups = "drop") %>%
+  # Summarize values across strip
+  dplyr::group_by(network, site_ID, TRT, min_date, YEAR, Crop)%>%
+  dplyr::summarize(grain_kg_ha = mean(mean_grain, na.rm = T),  anpp_kg_ha= mean(mean_anpp, na.rm = T), .groups = "drop") %>%
+  # rename the date
+  dplyr::rename(Date = min_date, 
+                trt = TRT,
+                year = YEAR, 
+                crop = Crop) %>%
+  # Drop crops that are 0, 3, 10
+  dplyr::filter(!is.na(crop)) %>%
+  filter(anpp_kg_ha < 50000 | is.na(anpp_kg_ha)) %>%
+  filter(crop != "Wheat" )
+
 
 # Is the harvest date the day/year as included here
 # How to handle when crop == 0, 3, 10
 
 glimpse(dap_pp)
+glimpse(dap_pp.wheat)
+
+# Join the corn and the wheat
+dap_pp <- rbind(dap_pp, dap_pp.wheat)
 
 # What columns are lost/gained
 supportR::diff_check(old = names(dap_raw), new = names(dap_pp))
