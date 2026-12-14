@@ -152,10 +152,12 @@ rm(list = ls()); gc()
 # need to get the wheat fallow and the wheat-corn-fallow treatments separated
 glimpse(dap_pp)
 dap.sum <- dap_pp %>%
-  mutate(trt = ifelse(TRT %in% c(1,2), "WF", "WCF")) %>%
-  group_by(trt, Crop) %>%
+  mutate(trt = ifelse(trt %in% c(1,2), "WF", "WCF")) %>%
+  group_by(trt, crop) %>%
   summarize(n= n(), manpp = mean(anpp_kg_ha, na.rm = T), sd = sd(anpp_kg_ha, na.rm = T)) %>%
   mutate(var = (sd)^2)
-ggplot(dap_pp, aes(anpp_kg_ha))+
+
+
+ggplot(data = subset(dap_pp, dap_pp$trt %in% c(3,4,5)), aes(anpp_kg_ha))+
   geom_histogram()+
-  facet_wrap(~Crop)
+  facet_wrap(~crop)
